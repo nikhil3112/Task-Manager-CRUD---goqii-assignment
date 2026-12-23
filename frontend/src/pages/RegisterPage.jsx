@@ -31,7 +31,7 @@ export default function RegisterPage() {
   const validate = () => {
     const next = {};
     if (form.name.trim().length < 2) next.name = 'Name must be at least 2 characters.';
-    if (!form.email.includes('@')) next.email = 'Enter a valid email address.';
+    if (!form.email.includes('@')) next.email = 'Valid email is required.';
     if (form.password.length < 6) next.password = 'Password must be at least 6 characters.';
     if (form.password !== form.password_confirmation) {
       next.password_confirmation = 'Passwords do not match.';
@@ -75,83 +75,89 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="auth-wrapper">
-      <div className="auth-card">
-        <h1>Create account</h1>
-        <p className="auth-subtitle">Register as a standard user to track tasks.</p>
+    <div className="auth-container">
+      <div className="card auth-box">
+        <div className="card-body p-4">
+          <h4 className="mb-1">Register</h4>
+          <p className="text-muted small mb-3">Create a new user account</p>
 
-        {generalError && (
-          <div className="alert alert-error">
-            <span>{generalError}</span>
+          {generalError && <div className="alert alert-danger py-2">{generalError}</div>}
+
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="mb-3">
+              <label htmlFor="name" className="form-label mb-1">
+                Full Name
+              </label>
+              <input
+                id="name"
+                name="name"
+                type="text"
+                className={`form-control ${errors.name ? 'is-invalid' : ''}`}
+                value={form.name}
+                onChange={handleChange}
+                placeholder="Your name"
+              />
+              {errors.name && <div className="invalid-feedback">{errors.name}</div>}
+            </div>
+
+            <div className="mb-3">
+              <label htmlFor="reg-email" className="form-label mb-1">
+                Email
+              </label>
+              <input
+                id="reg-email"
+                name="email"
+                type="email"
+                className={`form-control ${errors.email ? 'is-invalid' : ''}`}
+                value={form.email}
+                onChange={handleChange}
+                placeholder="name@example.com"
+              />
+              {errors.email && <div className="invalid-feedback">{errors.email}</div>}
+            </div>
+
+            <div className="mb-3">
+              <label htmlFor="reg-password" className="form-label mb-1">
+                Password
+              </label>
+              <input
+                id="reg-password"
+                name="password"
+                type="password"
+                className={`form-control ${errors.password ? 'is-invalid' : ''}`}
+                value={form.password}
+                onChange={handleChange}
+                placeholder="Min 6 characters"
+              />
+              {errors.password && <div className="invalid-feedback">{errors.password}</div>}
+            </div>
+
+            <div className="mb-3">
+              <label htmlFor="reg-password-confirm" className="form-label mb-1">
+                Confirm Password
+              </label>
+              <input
+                id="reg-password-confirm"
+                name="password_confirmation"
+                type="password"
+                className={`form-control ${errors.password_confirmation ? 'is-invalid' : ''}`}
+                value={form.password_confirmation}
+                onChange={handleChange}
+                placeholder="Confirm password"
+              />
+              {errors.password_confirmation && (
+                <div className="invalid-feedback">{errors.password_confirmation}</div>
+              )}
+            </div>
+
+            <button type="submit" className="btn btn-primary w-100" disabled={submitting}>
+              {submitting ? 'Creating account...' : 'Register'}
+            </button>
+          </form>
+
+          <div className="text-center mt-3 small">
+            Already have an account? <Link to="/login">Sign in</Link>
           </div>
-        )}
-
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="form-group">
-            <label htmlFor="name">Full Name</label>
-            <input
-              id="name"
-              name="name"
-              type="text"
-              className="form-control"
-              value={form.name}
-              onChange={handleChange}
-              placeholder="Nikhil Anande"
-            />
-            {errors.name && <div className="field-error">{errors.name}</div>}
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="reg-email">Email</label>
-            <input
-              id="reg-email"
-              name="email"
-              type="email"
-              className="form-control"
-              value={form.email}
-              onChange={handleChange}
-              placeholder="you@example.com"
-            />
-            {errors.email && <div className="field-error">{errors.email}</div>}
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="reg-password">Password</label>
-            <input
-              id="reg-password"
-              name="password"
-              type="password"
-              className="form-control"
-              value={form.password}
-              onChange={handleChange}
-              placeholder="At least 6 characters"
-            />
-            {errors.password && <div className="field-error">{errors.password}</div>}
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="reg-password-confirm">Confirm Password</label>
-            <input
-              id="reg-password-confirm"
-              name="password_confirmation"
-              type="password"
-              className="form-control"
-              value={form.password_confirmation}
-              onChange={handleChange}
-              placeholder="Re-enter password"
-            />
-            {errors.password_confirmation && (
-              <div className="field-error">{errors.password_confirmation}</div>
-            )}
-          </div>
-
-          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-            {submitting ? 'Creating account...' : 'Register'}
-          </button>
-        </form>
-
-        <div className="auth-footer">
-          Already registered? <Link to="/login">Sign in</Link>
         </div>
       </div>
     </div>

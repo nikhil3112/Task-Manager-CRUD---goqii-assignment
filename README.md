@@ -1,33 +1,26 @@
-# Task Manager — Full-Stack Assessment
+# Task Manager
 
-Full-stack Task Manager with role-based access control built with **Laravel** (REST API + Sanctum + MySQL) and **React** (Vite + React Router).
+Full-stack Task Manager built with Laravel (REST API + Sanctum + MySQL/SQLite) and React (Vite + React Router + Bootstrap).
 
-## Project Structure
+## Folder Structure
 
-```text
-task-manager/
-├── backend/          # Laravel REST API, migrations, seeders, policies, PHPUnit tests
-├── frontend/         # React SPA (Vite + Axios + React Router)
-├── docs/
-│   ├── schema.sql          # MySQL DDL for roles, users, tasks, admin_audit_logs
-│   ├── query-analysis.md   # Optimized queries, index rationale, and EXPLAIN output
-│   └── explain-queries.sql # Ready-to-run MySQL EXPLAIN script
-├── node-variant/     # Optional Task 5: Express + PostgreSQL GET /api/tasks endpoint
-├── docker-compose.yml
-└── .env.example
-```
+- `backend/` - Laravel REST API, migrations, seeders, policies, PHPUnit tests
+- `frontend/` - React SPA (Bootstrap 5 + Axios + React Router)
+- `docs/` - MySQL DDL (`schema.sql`), query index notes (`query-analysis.md`), and EXPLAIN queries (`explain-queries.sql`)
+- `node-variant/` - Optional Express + PostgreSQL implementation of `GET /api/tasks`
+- `docker-compose.yml` - Optional multi-container setup (MySQL, phpMyAdmin, Laravel, Nginx + React)
 
-## Local Setup (PHP / MySQL / React)
+## Setup & Run (Local)
 
-### 1. Database & Backend (Laravel)
+### 1. Backend (Laravel)
 
-Create the MySQL database in WAMP/phpMyAdmin (or MySQL CLI):
+Create a MySQL database (`task_manager`) if running on MySQL/WAMP:
 
 ```sql
 CREATE DATABASE task_manager CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
-Configure and migrate the backend:
+Or for quick local testing without MySQL, set `DB_CONNECTION=sqlite` in `backend/.env` and create an empty `backend/database/database.sqlite` file.
 
 ```bash
 cd backend
@@ -38,7 +31,7 @@ php artisan migrate --seed
 php artisan serve
 ```
 
-The API runs at `http://127.0.0.1:8000`.
+API runs at `http://127.0.0.1:8000`.
 
 ### 2. Frontend (React)
 
@@ -49,58 +42,56 @@ npm install
 npm run dev
 ```
 
-The React app runs at `http://localhost:5173` and proxies `/api` requests to `http://127.0.0.1:8000` via `vite.config.js`.
+Frontend runs at `http://localhost:5173` (Vite proxies `/api` requests to `http://127.0.0.1:8000`).
 
-## Seeded Test Accounts
+## Test Accounts (Seeded)
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| Admin | `admin@example.com` | `Admin@123` |
-| User | `nikhil@example.com` | `User@123` |
-| User | `priya@example.com` | `User@123` |
+| admin | `admin@example.com` | `Admin@123` |
+| user | `nikhil@example.com` | `User@123` |
+| user | `priya@example.com` | `User@123` |
 
 ## API Endpoints
 
-| Method | Endpoint | Access | Description |
+| Method | Path | Access | Notes |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Public | Register a new `user` account and return Bearer token |
-| `POST` | `/api/auth/login` | Public | Authenticate user and issue token with 120-min expiry |
-| `GET` | `/api/auth/me` | Authenticated | Get logged-in user and role |
-| `POST` | `/api/auth/logout` | Authenticated | Revoke current access token |
-| `GET` | `/api/tasks` | Authenticated | List tasks (`user`: own tasks; `admin`: all tasks) with `status`, `search`, `user_id`, and `page` filters |
-| `POST` | `/api/tasks` | Authenticated | Create a task (admins can assign `user_id`) |
-| `GET` | `/api/tasks/{id}` | Owner / Admin | View single task (`403` if unauthorized) |
-| `PUT/PATCH` | `/api/tasks/{id}` | Owner / Admin | Update task (`403` if unauthorized; logs admin edits on other users' tasks) |
-| `DELETE` | `/api/tasks/{id}` | Owner / Admin | Delete task (`403` if unauthorized; logs admin deletes on other users' tasks) |
-| `GET` | `/api/admin/users` | Admin | List users with per-status task counts |
-| `GET` | `/api/admin/audit-logs` | Admin | Paginated audit trail of admin actions on other users' tasks |
+| `POST` | `/api/auth/register` | Public | Registers a `user` account and returns Bearer token |
+| `POST` | `/api/auth/login` | Public | Returns user details, Bearer token, and `expires_at` |
+| `GET` | `/api/auth/me` | Auth | Returns logged-in user + role |
+| `POST` | `/api/auth/logout` | Auth | Revokes current Sanctum token |
+| `GET` | `/api/tasks` | Auth | Paginated list; supports `status`, `priority`, `search`, and `user_id` (admin) |
+| `POST` | `/api/tasks` | Auth | Creates task (admin can set `user_id`) |
+| `GET` | `/api/tasks/{id}` | Owner / Admin | `403` for other users' tasks |
+| `PUT/PATCH` | `/api/tasks/{id}` | Owner / Admin | Updates task; logs admin edits on other users' tasks |
+| `DELETE` | `/api/tasks/{id}` | Owner / Admin | Deletes task; logs admin deletes on other users' tasks |
+| `GET` | `/api/admin/users` | Admin | Users list with per-status task counts |
+| `GET` | `/api/admin/audit-logs` | Admin | Paginated admin audit history |
 
-## Running Tests
+## Tests
 
 ```bash
 cd backend
 php artisan test
 ```
 
-PHPUnit runs against an in-memory SQLite database configured in `backend/phpunit.xml` and covers registration, login, token expiry (`401`), RBAC (`403` on cross-user access and admin endpoints), CRUD, status filtering, pagination, audit logging, and seeders.
+Tests run against SQLite `:memory:` (`backend/phpunit.xml`) and cover auth, token expiry (`401`), RBAC (`403`), task CRUD, status filtering, pagination, validation (`422`), and admin audit logs.
 
-## Key Design Decisions
+## Architecture Notes
 
-- **Authentication & Token Expiry:** Chose Sanctum Bearer tokens with an explicit `expires_at` timestamp (`SANCTUM_EXPIRATION=120` minutes) instead of cookie sessions so the API stays decoupled for React, Postman, or mobile clients. The frontend clears stored auth state both proactively when `expires_at` passes and reactively on `401` responses.
-- **Role-Based Access Control:** Stored roles in a normalized `roles` table referenced by `users.role_id`. Route-level admin access is enforced by `EnsureRole` middleware (`role:admin`), while record-level ownership checks live in `TaskPolicy`.
-- **Admin Audit Trail:** Updates and deletions performed by an admin on another user's task are recorded in `admin_audit_logs` with a field-level diff (`changes` JSON). `task_id` intentionally has no cascading foreign key so delete records remain intact.
-- **Query Optimization:** Composite indexes (`idx_tasks_user_status_due` and `idx_tasks_status_due`) match the filter and sort columns used in `TaskController::index` and `AdminController::users`. See [docs/query-analysis.md](./docs/query-analysis.md) for SQL and execution plans.
+- **Auth & Expiry:** Used Sanctum Bearer tokens with a 120-minute TTL (`SANCTUM_EXPIRATION=120`) instead of cookie sessions so the API works identically with React, Postman, or mobile clients. The React Axios interceptor clears session state if `expires_at` has passed or if the server returns `401`.
+- **Authorization:** Roles live in the `roles` table (`admin`, `user`). Route-level access uses `EnsureRole` middleware (`role:admin`) and per-record ownership uses `TaskPolicy`.
+- **Audit Logging:** `admin_audit_logs` stores admin changes/deletes on other users' tasks without a cascading FK on `task_id` so delete history is retained.
+- **Database Indexes:** Composite indexes `(user_id, status, due_date)` and `(status, due_date)` are explained in `docs/query-analysis.md`.
 
-## Assessment Tasks Checklist
+## Tasks Status
 
-- **Task 1 — Full-Stack CRUD App (Core):** Completed. Laravel REST API + React UI for listing, creating, editing, quick-updating status, deleting, filtering by status/search, and pagination with loading and error states.
-- **Task 2 — Authentication & Authorization (Core):** Completed. Bcrypt password hashing, Sanctum Bearer tokens with 120-minute expiration, `admin`/`user` RBAC (`401`/`403`), protected React routes, and admin audit logging bonus.
-- **Task 3 — Database Design & Query Optimization (Core):** Completed. Formal DDL in [docs/schema.sql](./docs/schema.sql) and query/index analysis in [docs/query-analysis.md](./docs/query-analysis.md). (Note: MySQL service was stopped on the local WAMP machine during initial testing, so execution plans were verified on SQLite and [docs/explain-queries.sql](./docs/explain-queries.sql) is included to run directly against MySQL.)
-- **Task 4 — Docker Containerization (Optional):** Dockerfiles (`backend/Dockerfile`, `frontend/Dockerfile`) and `docker-compose.yml` (MySQL 8, phpMyAdmin, Laravel, Nginx+React) are configured using environment variables. Not executed locally because Docker is not installed on this machine.
-- **Task 5 — Node.js / PostgreSQL Variant (Optional):** Implemented `GET /api/tasks` in [node-variant/index.js](./node-variant/index.js) using Express, `pg.Pool`, and JWT middleware, with a comparison note in [node-variant/README.md](./node-variant/README.md).
-- **Task 6 — Cloud Deployment (Optional, Described):** For AWS free-tier/low-cost deployment, I would host the built React static bundle on S3 + CloudFront, run the Laravel API container on an EC2 instance (or ECS/App Runner) behind Nginx with HTTPS, and move MySQL to RDS. Secrets (`APP_KEY`, `DB_PASSWORD`) would live in AWS Systems Manager Parameter Store / Secrets Manager injected into the runtime environment, with GitHub Actions running `php artisan test`, `npm run build`, and deploying on merges to `main`.
-- **Task 7 — AI Feature (Optional, Described):** To add Gemini-assisted priority/category suggestions without blocking task creation, I would add a `POST /api/tasks/suggest` endpoint calling the Gemini REST API with `title` and `description`, asking for strict JSON (`{"priority":"low|medium|high","suggested_due_days":3}`), validating the parsed output against the allowed enum before pre-filling the React form, and falling back silently to defaults on timeout.
+- **Task 1 (Core CRUD):** Completed.
+- **Task 2 (Auth & RBAC + Audit Log bonus):** Completed.
+- **Task 3 (Schema & Query Optimization):** Completed (`docs/schema.sql`, `docs/query-analysis.md`). Note: MySQL service was stopped during local runs so query plans were verified on SQLite and `docs/explain-queries.sql` is ready to run against MySQL.
+- **Task 4 (Docker):** Added `backend/Dockerfile`, `frontend/Dockerfile`, and `docker-compose.yml` using environment variables (not executed locally because Docker is not installed on this system).
+- **Task 5 (Node.js / PostgreSQL):** Added Express + `pg` implementation of `GET /api/tasks` in `node-variant/` with comparison notes.
+- **Task 6 (Cloud Deployment - Notes):** For AWS, I would deploy the React build (`npm run build`) to S3 + CloudFront, run the Laravel API on EC2 (or ECS) behind Nginx, use RDS MySQL for the database, keep secrets in AWS Secrets Manager / SSM Parameter Store, and automate `php artisan test` + deploy via GitHub Actions.
+- **Task 7 (AI Feature - Notes):** To support Gemini-assisted priority/due-date suggestions, I would add a `POST /api/tasks/suggest` endpoint calling the Gemini API with task `title` and `description`, request strict JSON output (`priority`, `suggested_due_days`), validate against allowed enum values, and pre-fill the form with a silent fallback if the API fails.
 
-## Time Spent
-
-Approximately 5.5 hours (schema & API: 2h, React UI: 1.5h, tests & query analysis: 1h, optional Docker/Node variant & documentation: 1h).
+Time spent: ~5-6 hours.

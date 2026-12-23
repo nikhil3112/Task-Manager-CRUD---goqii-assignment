@@ -11,35 +11,49 @@ export default function Navbar() {
   };
 
   return (
-    <header className="navbar">
-      <div className="navbar-inner">
-        <div className="navbar-left">
-          <span className="brand">Task Manager</span>
-          <nav className="nav-links">
-            <NavLink to="/" end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-              Tasks
-            </NavLink>
-            {isAdmin && (
+    <nav className="navbar navbar-expand navbar-light bg-white border-bottom mb-4">
+      <div className="container app-container">
+        <div className="d-flex align-items-center gap-4">
+          <span className="navbar-brand fw-semibold mb-0 fs-6">Task Manager</span>
+          <ul className="navbar-nav flex-row gap-3">
+            <li className="nav-item">
               <NavLink
-                to="/audit-logs"
-                className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                to="/"
+                end
+                className={({ isActive }) =>
+                  `nav-link px-1 ${isActive ? 'active fw-semibold text-primary' : ''}`
+                }
               >
-                Audit Logs
+                Tasks
               </NavLink>
+            </li>
+            {isAdmin && (
+              <li className="nav-item">
+                <NavLink
+                  to="/audit-logs"
+                  className={({ isActive }) =>
+                    `nav-link px-1 ${isActive ? 'active fw-semibold text-primary' : ''}`
+                  }
+                >
+                  Audit Logs
+                </NavLink>
+              </li>
             )}
-          </nav>
+          </ul>
         </div>
 
-        <div className="navbar-right">
-          <span className="user-info">
-            {user?.name}
-            <span className={`role-badge ${isAdmin ? 'admin' : ''}`}>{user?.role}</span>
+        <div className="d-flex align-items-center gap-3">
+          <span className="text-muted small">
+            {user?.name}{' '}
+            <span className={`badge ${isAdmin ? 'bg-primary' : 'bg-secondary'}`}>
+              {user?.role}
+            </span>
           </span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleLogout}>
+          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={handleLogout}>
             Logout
           </button>
         </div>
       </div>
-    </header>
+    </nav>
   );
 }

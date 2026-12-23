@@ -18,7 +18,7 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim() || !password) {
-      setError('Please enter both email and password.');
+      setError('Email and password are required.');
       return;
     }
 
@@ -29,58 +29,60 @@ export default function LoginPage() {
       await login({ email: email.trim(), password });
       navigate('/');
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed. Please try again.');
+      setError(err.response?.data?.message || 'Invalid credentials.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="auth-wrapper">
-      <div className="auth-card">
-        <h1>Sign in</h1>
-        <p className="auth-subtitle">Sign in to manage your tasks.</p>
+    <div className="auth-container">
+      <div className="card auth-box">
+        <div className="card-body p-4">
+          <h4 className="mb-1">Task Manager Login</h4>
+          <p className="text-muted small mb-3">Sign in with your account</p>
 
-        {error && (
-          <div className="alert alert-error">
-            <span>{error}</span>
+          {error && <div className="alert alert-danger py-2">{error}</div>}
+
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="mb-3">
+              <label htmlFor="email" className="form-label mb-1">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                className="form-control"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                placeholder="name@example.com"
+              />
+            </div>
+
+            <div className="mb-3">
+              <label htmlFor="password" className="form-label mb-1">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                className="form-control"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                placeholder="Password"
+              />
+            </div>
+
+            <button type="submit" className="btn btn-primary w-100" disabled={submitting}>
+              {submitting ? 'Signing in...' : 'Sign in'}
+            </button>
+          </form>
+
+          <div className="text-center mt-3 small">
+            New user? <Link to="/register">Create an account</Link>
           </div>
-        )}
-
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="form-group">
-            <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              type="email"
-              className="form-control"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              placeholder="you@example.com"
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              type="password"
-              className="form-control"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              placeholder="Enter password"
-            />
-          </div>
-
-          <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-            {submitting ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
-
-        <div className="auth-footer">
-          Don&apos;t have an account? <Link to="/register">Register</Link>
         </div>
       </div>
     </div>

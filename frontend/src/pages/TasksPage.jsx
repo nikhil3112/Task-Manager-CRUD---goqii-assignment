@@ -1,24 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import http from '../api/http';
 import Navbar from '../components/Navbar';
-import TaskFormModal from '../components/TaskFormModal';
+import TaskForm from '../components/TaskForm';
 import { useAuth } from '../context/AuthContext';
 
-const STATUS_OPTIONS = [
-  { value: '', label: 'All' },
-  { value: 'todo', label: 'Todo' },
-  { value: 'in-progress', label: 'In Progress' },
-  { value: 'done', label: 'Done' },
-];
+const PRIORITY_BADGE = {
+  low: 'text-bg-light border',
+  medium: 'text-bg-warning',
+  high: 'text-bg-danger',
+};
 
 export default function TasksPage() {
   const { user, isAdmin } = useAuth();
 
   const [tasks, setTasks] = useState([]);
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0, from: 0, to: 0 });
-  const [summary, setSummary] = useState({ total: 0, todo: 0, 'in-progress': 0, done: 0 });
-
   const [statusFilter, setStatusFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -28,7 +26,7 @@ export default function TasksPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [modalOpen, setModalOpen] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
 
   useEffect(() => {
@@ -46,9 +44,7 @@ export default function TasksPage() {
     http
       .get('/admin/users')
       .then((res) => setAdminUsers(res.data?.data || []))
-      .catch(() => {
-        // Non-blocking: task table still works even if user filter list fails.
-      });
+      .catch(() => {});
   }, [isAdmin]);
 
   const fetchTasks = useCallback(async () => {
@@ -56,18 +52,15 @@ export default function TasksPage() {
     setError('');
 
     try {
-      const params = {
-        page,
-        per_page: 8,
-      };
+      const params = { page, per_page: 8 };
       if (statusFilter) params.status = statusFilter;
+      if (priorityFilter) params.priority = priorityFilter;
       if (searchQuery) params.search = searchQuery;
       if (isAdmin && ownerFilter) params.user_id = ownerFilter;
 
       const res = await http.get('/tasks', { params });
       setTasks(res.data?.data || []);
-      setMeta(res.data?.meta || { current_page: 1, last_page: 1, total: 0 });
-      setSummary(res.data?.summary || { total: 0, todo: 0, 'in-progress': 0, done: 0 });
+      setMeta(res.data?.meta || { current_page: 1, last_page: 1, total: 0, from: 0, to: 0 });
     } catch (err) {
       if (err?.name !== 'CanceledError') {
         setError(err.response?.data?.message || 'Failed to load tasks.');
@@ -75,30 +68,21 @@ export default function TasksPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, searchQuery, isAdmin, ownerFilter]);
+  }, [page, statusFilter, priorityFilter, searchQuery, isAdmin, ownerFilter]);
 
   useEffect(() => {
     fetchTasks();
   }, [fetchTasks]);
 
-  const handleStatusTab = (value) => {
-    setStatusFilter(value);
-    setPage(1);
-  };
-
-  const handleOwnerChange = (e) => {
-    setOwnerFilter(e.target.value);
-    setPage(1);
-  };
-
-  const openCreateModal = () => {
+  const handleOpenCreate = () => {
     setEditingTask(null);
-    setModalOpen(true);
+    setShowForm(true);
   };
 
-  const openEditModal = (task) => {
+  const handleOpenEdit = (task) => {
     setEditingTask(task);
-    setModalOpen(true);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSaveTask = async (payload, taskId) => {
@@ -107,10 +91,12 @@ export default function TasksPage() {
     } else {
       await http.post('/tasks', payload);
     }
+    setShowForm(false);
+    setEditingTask(null);
     await fetchTasks();
   };
 
-  const handleQuickStatusChange = async (task, nextStatus) => {
+  const handleQuickStatus = async (task, nextStatus) => {
     const previousStatus = task.status;
     setTasks((prev) =>
       prev.map((item) => (item.id === task.id ? { ...item, status: nextStatus } : item))
@@ -123,12 +109,12 @@ export default function TasksPage() {
       setTasks((prev) =>
         prev.map((item) => (item.id === task.id ? { ...item, status: previousStatus } : item))
       );
-      setError(err.response?.data?.message || 'Unable to update task status.');
+      setError(err.response?.data?.message || 'Could not update status.');
     }
   };
 
   const handleDeleteTask = async (task) => {
-    if (!window.confirm(`Delete "${task.title}"?`)) return;
+    if (!window.confirm(`Delete task "${task.title}"?`)) return;
 
     setError('');
     try {
@@ -139,184 +125,239 @@ export default function TasksPage() {
         await fetchTasks();
       }
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to delete task.');
+      setError(err.response?.data?.message || 'Could not delete task.');
     }
   };
+
+  const handleResetFilters = () => {
+    setStatusFilter('');
+    setPriorityFilter('');
+    setOwnerFilter('');
+    setSearchInput('');
+    setSearchQuery('');
+    setPage(1);
+  };
+
+  const hasFilters = Boolean(statusFilter || priorityFilter || ownerFilter || searchQuery);
 
   return (
     <>
       <Navbar />
 
-      <main className="container">
-        <div className="page-header">
-          <h1>{isAdmin ? 'All Tasks' : 'My Tasks'}</h1>
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            + New Task
+      <div className="container app-container pb-5">
+        <div className="d-flex justify-content-between align-items-center mb-3">
+          <h5 className="mb-0">{isAdmin ? 'All Tasks' : 'My Tasks'}</h5>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleOpenCreate}>
+            + Add Task
           </button>
         </div>
 
-        <div className="summary-bar">
-          <div className="summary-item">
-            Total: <strong>{summary.total}</strong>
-          </div>
-          <div className="summary-item">
-            Todo: <strong>{summary.todo}</strong>
-          </div>
-          <div className="summary-item">
-            In Progress: <strong>{summary['in-progress']}</strong>
-          </div>
-          <div className="summary-item">
-            Done: <strong>{summary.done}</strong>
-          </div>
-        </div>
+        {showForm && (
+          <TaskForm
+            key={editingTask?.id ?? 'new'}
+            task={editingTask}
+            isAdmin={isAdmin}
+            users={adminUsers}
+            defaultUserId={user?.id}
+            onCancel={() => {
+              setShowForm(false);
+              setEditingTask(null);
+            }}
+            onSave={handleSaveTask}
+          />
+        )}
 
-        <div className="toolbar">
-          <div className="status-tabs">
-            {STATUS_OPTIONS.map((opt) => (
-              <button
-                key={opt.value || 'all'}
-                type="button"
-                className={`tab-btn${statusFilter === opt.value ? ' active' : ''}`}
-                onClick={() => handleStatusTab(opt.value)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+        <div className="card mb-3">
+          <div className="card-body py-2">
+            <div className="row g-2 align-items-center">
+              <div className="col-sm-3 col-md-2">
+                <select
+                  className="form-select form-select-sm"
+                  aria-label="Filter by status"
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">All Statuses</option>
+                  <option value="todo">Todo</option>
+                  <option value="in-progress">In Progress</option>
+                  <option value="done">Done</option>
+                </select>
+              </div>
 
-          <div className="filter-controls">
-            <input
-              type="search"
-              className="form-control"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search title..."
-            />
+              <div className="col-sm-3 col-md-2">
+                <select
+                  className="form-select form-select-sm"
+                  aria-label="Filter by priority"
+                  value={priorityFilter}
+                  onChange={(e) => {
+                    setPriorityFilter(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">All Priorities</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </div>
 
-            {isAdmin && (
-              <select
-                className="form-control"
-                value={ownerFilter}
-                onChange={handleOwnerChange}
-                aria-label="Filter by owner"
-              >
-                <option value="">All Users</option>
-                {adminUsers.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.task_counts?.total ?? 0})
-                  </option>
-                ))}
-              </select>
-            )}
+              <div className="col-sm-6 col-md-4">
+                <input
+                  type="search"
+                  className="form-control form-control-sm"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Search tasks..."
+                />
+              </div>
+
+              {isAdmin && (
+                <div className="col-sm-6 col-md-3">
+                  <select
+                    className="form-select form-select-sm"
+                    aria-label="Filter by owner"
+                    value={ownerFilter}
+                    onChange={(e) => {
+                      setOwnerFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="">All Users</option>
+                    {adminUsers.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.task_counts?.total ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {hasFilters && (
+                <div className="col-auto">
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm text-decoration-none p-0"
+                    onClick={handleResetFilters}
+                  >
+                    Reset
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
         {error && (
-          <div className="alert alert-error">
-            <span>{error}</span>
-            <button type="button" className="alert-close" onClick={() => setError('')}>
-              x
-            </button>
+          <div className="alert alert-danger alert-dismissible py-2" role="alert">
+            {error}
+            <button type="button" className="btn-close btn-sm py-2" onClick={() => setError('')} />
           </div>
         )}
 
         <div className="card">
-          {loading ? (
-            <div className="empty-state">Loading tasks...</div>
-          ) : tasks.length === 0 ? (
-            <div className="empty-state">No tasks found.</div>
-          ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th>Status</th>
-                  <th>Priority</th>
-                  <th>Due Date</th>
-                  {isAdmin && <th>Owner</th>}
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.map((task) => (
-                  <tr key={task.id}>
-                    <td>
-                      <div className="task-title">{task.title}</div>
-                      {task.description && (
-                        <div className="task-desc" title={task.description}>
-                          {task.description}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <select
-                        className="status-select"
-                        value={task.status}
-                        onChange={(e) => handleQuickStatusChange(task, e.target.value)}
-                        aria-label={`Status for ${task.title}`}
-                      >
-                        <option value="todo">Todo</option>
-                        <option value="in-progress">In Progress</option>
-                        <option value="done">Done</option>
-                      </select>
-                    </td>
-                    <td>
-                      <span className={`priority-tag priority-${task.priority}`}>
-                        {task.priority}
-                      </span>
-                    </td>
-                    <td>{task.due_date || <span className="muted">—</span>}</td>
-                    {isAdmin && (
-                      <td>
-                        <div>{task.owner?.name || `User #${task.user_id}`}</div>
-                        {task.owner?.email && <div className="muted">{task.owner.email}</div>}
-                      </td>
-                    )}
-                    <td>
-                      <div className="actions-cell">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => openEditModal(task)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleDeleteTask(task)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
+          <div className="table-responsive">
+            {loading ? (
+              <div className="p-4 text-center text-muted">Loading tasks...</div>
+            ) : tasks.length === 0 ? (
+              <div className="p-4 text-center text-muted">No tasks found.</div>
+            ) : (
+              <table className="table table-bordered table-hover align-middle mb-0">
+                <thead className="table-light">
+                  <tr>
+                    <th>Task</th>
+                    <th style={{ width: '140px' }}>Status</th>
+                    <th style={{ width: '95px' }}>Priority</th>
+                    <th style={{ width: '115px' }}>Due Date</th>
+                    {isAdmin && <th style={{ width: '160px' }}>Owner</th>}
+                    <th style={{ width: '130px' }}>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                </thead>
+                <tbody>
+                  {tasks.map((task) => (
+                    <tr key={task.id}>
+                      <td>
+                        <div className="fw-medium">{task.title}</div>
+                        {task.description && (
+                          <div className="text-muted small task-desc-preview" title={task.description}>
+                            {task.description}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <select
+                          className="form-select form-select-sm"
+                          value={task.status}
+                          onChange={(e) => handleQuickStatus(task, e.target.value)}
+                          aria-label={`Status for ${task.title}`}
+                        >
+                          <option value="todo">Todo</option>
+                          <option value="in-progress">In Progress</option>
+                          <option value="done">Done</option>
+                        </select>
+                      </td>
+                      <td>
+                        <span className={`badge text-capitalize ${PRIORITY_BADGE[task.priority]}`}>
+                          {task.priority}
+                        </span>
+                      </td>
+                      <td className="text-nowrap">{task.due_date || '-'}</td>
+                      {isAdmin && (
+                        <td>
+                          <div>{task.owner?.name || `User #${task.user_id}`}</div>
+                          {task.owner?.email && (
+                            <div className="text-muted small">{task.owner.email}</div>
+                          )}
+                        </td>
+                      )}
+                      <td>
+                        <div className="d-flex gap-1">
+                          <button
+                            type="button"
+                            className="btn btn-outline-secondary btn-sm"
+                            onClick={() => handleOpenEdit(task)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline-danger btn-sm"
+                            onClick={() => handleDeleteTask(task)}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
         </div>
 
         {!loading && meta.total > 0 && (
-          <div className="pagination">
+          <div className="d-flex justify-content-between align-items-center mt-3 small text-muted">
             <span>
-              Showing {meta.from || 0}–{meta.to || 0} of {meta.total}
+              Showing {meta.from || 0}-{meta.to || 0} of {meta.total} tasks
             </span>
-            <div className="pagination-buttons">
+            <div className="d-flex align-items-center gap-2">
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-outline-secondary btn-sm"
                 disabled={meta.current_page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
-                Previous
+                Prev
               </button>
               <span>
-                Page {meta.current_page} of {meta.last_page}
+                Page {meta.current_page} / {meta.last_page}
               </span>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-outline-secondary btn-sm"
                 disabled={meta.current_page >= meta.last_page}
                 onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
               >
@@ -325,17 +366,7 @@ export default function TasksPage() {
             </div>
           </div>
         )}
-      </main>
-
-      <TaskFormModal
-        isOpen={modalOpen}
-        task={editingTask}
-        isAdmin={isAdmin}
-        users={adminUsers}
-        defaultUserId={user?.id}
-        onClose={() => setModalOpen(false)}
-        onSave={handleSaveTask}
-      />
+      </div>
     </>
   );
 }

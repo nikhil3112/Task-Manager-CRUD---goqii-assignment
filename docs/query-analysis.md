@@ -1,27 +1,22 @@
 # Database Design & Query Optimization
 
-## 1. Schema Overview
+## 1. Schema Summary
 
-The database uses four application tables plus Sanctum's `personal_access_tokens` (full MySQL DDL is in [schema.sql](./schema.sql)):
+MySQL DDL is in [schema.sql](./schema.sql). Tables:
 
-- `roles` (`id`, `name` UNIQUE, `description`)
-- `users` (`id`, `role_id` -> `roles.id` `ON DELETE RESTRICT`, `name`, `email` UNIQUE, `password`)
-- `tasks` (`id`, `user_id` -> `users.id` `ON DELETE CASCADE`, `title`, `description`, `status` ENUM, `priority` ENUM, `due_date`)
-- `admin_audit_logs` (`id`, `admin_id` -> `users.id` `ON DELETE CASCADE`, `task_id` nullable without FK cascade so delete logs survive, `target_user_id` -> `users.id` `ON DELETE SET NULL`, `action`, `changes` JSON)
+- `roles` (`id`, `name` unique, `description`)
+- `users` (`id`, `role_id` -> `roles.id` ON DELETE RESTRICT, `name`, `email` unique, `password`)
+- `tasks` (`id`, `user_id` -> `users.id` ON DELETE CASCADE, `title`, `description`, `status` enum, `priority` enum, `due_date`)
+- `admin_audit_logs` (`id`, `admin_id` -> `users.id` ON DELETE CASCADE, `task_id` nullable with index and no cascade FK so delete logs persist, `target_user_id` -> `users.id` ON DELETE SET NULL, `action`, `changes` JSON)
 
-### Relationships
+Relationships:
+- `roles` (1) -> (*) `users`
+- `users` (1) -> (*) `tasks`
+- `users` (1) -> (*) `admin_audit_logs`
 
-```text
-roles (1) ────< users (N) ────< tasks (N)
-                    │
-                    └────< admin_audit_logs (N)
-```
+## 2. Optimized Queries & Indexing
 
----
-
-## 2. Optimized Queries & Index Choices
-
-### Query 1 — User's Tasks Filtered by Status (`GET /api/tasks?status=todo`)
+### Query 1: User tasks filtered by status (`GET /api/tasks?status=todo`)
 
 ```sql
 SELECT id, user_id, title, status, priority, due_date, created_at
@@ -31,11 +26,10 @@ ORDER BY due_date ASC, id DESC
 LIMIT 10 OFFSET 0;
 ```
 
-- **Index used:** `idx_tasks_user_status_due (user_id, status, due_date)`
-- **Why this column order:** Equality filters (`user_id`, `status`) come first to narrow the B-tree slice immediately, followed by `due_date` for sorted pagination. Using `(status, user_id)` instead would perform worse because `user_id` has much higher cardinality than a 3-value `status` enum.
-- **Fallback for unfiltered user list (`GET /api/tasks` without `status`):** `user_id` is still the leftmost prefix of `idx_tasks_user_status_due` and `idx_tasks_user_created (user_id, created_at)`.
+- **Index:** `idx_tasks_user_status_due (user_id, status, due_date)`
+- **Reasoning:** Both equality predicates (`user_id` and `status`) come before the sort column (`due_date`). Placing high-cardinality `user_id` first narrows the B-tree lookup much faster than indexing `status` first. When `status` is omitted, `user_id` still matches the leftmost prefix (`idx_tasks_user_status_due` and `idx_tasks_user_created`).
 
-### Query 2 — Admin All-Tasks View with Owner Info (`GET /api/tasks` as admin)
+### Query 2: Admin all-tasks list with owner info (`GET /api/tasks` as admin)
 
 ```sql
 SELECT t.id, t.user_id, t.title, t.status, t.priority, t.due_date,
@@ -47,10 +41,10 @@ ORDER BY t.due_date ASC, t.id DESC
 LIMIT 10 OFFSET 0;
 ```
 
-- **Indexes used:** `idx_tasks_status_due (status, due_date)` on `tasks`, and `PRIMARY` (`users.id`) for the `INNER JOIN`.
-- **Why a separate `(status, due_date)` index:** When an admin filters by `status` without filtering by a specific `user_id`, `idx_tasks_user_status_due` cannot be used efficiently via B-tree range prefix because `user_id` is omitted. `idx_tasks_status_due` covers the global admin status filter directly.
+- **Indexes:** `idx_tasks_status_due (status, due_date)` on `tasks` and `PRIMARY` (`users.id`) for the join.
+- **Reasoning:** Admin views filter across all users without a `user_id` clause, so `idx_tasks_user_status_due` cannot be used via its leading column. Adding `idx_tasks_status_due` handles global status filtering + due date ordering directly.
 
-### Query 3 — Task Counts per User & Status (`GET /api/admin/users`)
+### Query 3: Task counts per user and status (`GET /api/admin/users`)
 
 ```sql
 SELECT user_id, status, COUNT(*) AS total
@@ -58,14 +52,12 @@ FROM tasks
 GROUP BY user_id, status;
 ```
 
-- **Index used:** `idx_tasks_user_status_due (user_id, status, due_date)`
-- **Why it is fast:** Both `user_id` and `status` are the first two columns of the index, so the database computes `COUNT(*)` directly from the index without reading row data from the table (covering index scan). In `AdminController::users`, this avoids running `N` separate count queries per user.
+- **Index:** `idx_tasks_user_status_due (user_id, status, due_date)`
+- **Reasoning:** Since `(user_id, status)` forms the leading prefix of the index, the database aggregates counts directly from the index without reading table rows (covering index scan), avoiding N+1 count queries when rendering the admin user filter.
 
----
+## 3. Execution Plan Output
 
-## 3. Execution Plan Verification
-
-### Verified Local Output (SQLite `EXPLAIN QUERY PLAN` on migrated & seeded schema)
+Verified on SQLite against the migrated and seeded schema:
 
 ```text
 === Q1_user_status_due ===
@@ -81,11 +73,9 @@ GROUP BY user_id, status;
   SCAN tasks USING COVERING INDEX idx_tasks_user_status_due
 ```
 
-**Note on the tie-breaker sort:** Both Q1 and Q2 filter using the intended composite index and sort the `due_date` prefix in index order; only the secondary `id DESC` tie-breaker triggers a small temp B-tree sort on the already-filtered slice. If the table grows to millions of rows, dropping `id DESC` (sorting `due_date ASC, id ASC`) or adding a descending index key in MySQL 8.0+ eliminates that secondary sort step completely.
+Note: Q1 and Q2 filter through their composite indexes and use the `due_date` order; only the `id DESC` tie-breaker requires a small sort on the filtered rows (removing `id DESC` or adding a descending key in MySQL 8+ removes that extra sort if table size grows large).
 
-### Running `EXPLAIN` on MySQL
-
-Once WAMP MySQL is started and migrated, run [explain-queries.sql](./explain-queries.sql) to inspect InnoDB `EXPLAIN` rows (`type: ref`, `Extra: Using index` on Q3):
+To inspect InnoDB `EXPLAIN` output on MySQL:
 
 ```bash
 mysql -u root task_manager < docs/explain-queries.sql
